@@ -23,7 +23,12 @@
     "https://translate.google.ca/*",
     "https://translate.google.com.au/*",
     "https://translate.google.co.in/*",
-    "https://translate.google.co.jp/*"
+    "https://translate.google.co.jp/*",
+    "https://api.openai.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.anthropic.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
   ],
 
   "background": {

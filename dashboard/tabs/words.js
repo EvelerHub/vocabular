@@ -9,6 +9,8 @@
 //   - Per-row delete
 //   - Row checkboxes + "Delete selected" bulk action
 //   - "Delete all" button (filter-aware)
+//   - Floating scroll button (bottom right): ↓ to the bottom while in the
+//     upper half of the page, ↑ to the top once below the middle
 
 /* global storage, getNormalizer, getDeduplicator, vocDash */
 
@@ -34,11 +36,62 @@ const wordsTab = (function () {
     deduplicator = getDeduplicator(settings);
 
     render();
+    setupScrollFab();
 
     // Reload when tab becomes active
     document.addEventListener('voc:tabactivate', e => {
       if (e.detail.tab === 'words') reload();
     });
+  }
+
+  // ── Floating scroll button ─────────────────────────────────────────────────
+
+  /**
+   * Bottom-right floating button. Shown only on the Words tab when the page can
+   * scroll. In the upper half of the page it points down and scrolls to the
+   * bottom; past the middle it points up and scrolls to the top.
+   */
+  function setupScrollFab() {
+    const fab = document.createElement('button');
+    fab.type = 'button';
+    fab.className = 'scroll-fab';
+    fab.innerHTML = '<span class="scroll-fab-icon" aria-hidden="true">↓</span>';
+    document.body.appendChild(fab);
+
+    const scroller = () => document.scrollingElement || document.documentElement;
+    const wordsActive = () => document.getElementById('tab-words')?.classList.contains('active');
+    let goDown = true;
+
+    function update() {
+      const el  = scroller();
+      const max = el.scrollHeight - el.clientHeight;
+      const visible = wordsActive() && max > 40;
+      fab.classList.toggle('visible', visible);
+      fab.tabIndex = visible ? 0 : -1;
+      if (!visible) return;
+      goDown = el.scrollTop / max < 0.5;
+      fab.classList.toggle('up', !goDown);
+      const label = goDown ? 'Scroll to bottom' : 'Scroll to top';
+      fab.title = label;
+      fab.setAttribute('aria-label', label);
+    }
+
+    fab.addEventListener('click', () => {
+      const el = scroller();
+      window.scrollTo({ top: goDown ? el.scrollHeight : 0, behavior: 'smooth' });
+    });
+
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; update(); });
+    };
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    document.addEventListener('voc:tabactivate', schedule);
+    // The table grows and shrinks with data and filters
+    new ResizeObserver(schedule).observe(document.getElementById('words-root'));
+    update();
   }
 
   async function reload() {
@@ -393,6 +446,26 @@ const wordsTab = (function () {
     sel.addEventListener('blur', () => { setTimeout(renderTable, 80); });
   }
 
+  // ── Normalize ──────────────────────────────────────────────────────────────
+
+  /**
+   * Builds the storage patch for one normalization result. The AI engine may
+   * also suggest a new translation; the local engine never does.
+   */
+  function normalizedPatch(word, result) {
+    const patch = { canonical: result.canonical, pos: result.pos, status: 'normalized' };
+    if (result.translation && result.translation !== word.translation) {
+      patch.translation = result.translation;
+    }
+    return patch;
+  }
+
+  /** Replaces words in the in-memory list with their updated versions. */
+  function applyUpdated(updatedWords) {
+    const byId = new Map(updatedWords.map(w => [w.id, w]));
+    allWords = allWords.map(w => byId.get(w.id) || w);
+  }
+
   // ── Normalize single word ──────────────────────────────────────────────────
 
   async function normalizeSingle(id) {
@@ -403,14 +476,9 @@ const wordsTab = (function () {
     if (btn) { btn.disabled = true; btn.textContent = '…'; }
 
     try {
-      const result = await normalizer.normalize(word.word, word.pos, word.translation);
-      const updated = await storage.updateWord(id, {
-        canonical: result.canonical,
-        pos:       result.pos,
-        status:    'normalized',
-      });
-      const idx = allWords.findIndex(w => w.id === id);
-      if (idx !== -1) allWords[idx] = updated;
+      const [result] = await normalizer.normalizeBatch([word]);
+      const updated = await storage.updateWord(id, normalizedPatch(word, result));
+      applyUpdated([updated]);
       vocDash.toast(`Normalized: ${result.canonical}`, 'success');
     } catch (err) {
       vocDash.toast('Normalization failed: ' + err.message, 'error');
@@ -421,6 +489,14 @@ const wordsTab = (function () {
 
   // ── Normalize all raw ──────────────────────────────────────────────────────
 
+  /** Words normalized and saved per step, so a failure keeps earlier progress. */
+  const NORMALIZE_SAVE_STEP = 100;
+
+  /**
+   * Normalizes every raw word. Each step of NORMALIZE_SAVE_STEP words goes
+   * through normalizeBatch() (the OpenAI engine turns it into a few multi-word
+   * requests, never one request per word) and is saved in one storage write.
+   */
   async function normalizeAllRaw() {
     const rawWords = allWords.filter(w => w.status === 'raw');
     if (rawWords.length === 0) {
@@ -429,29 +505,30 @@ const wordsTab = (function () {
     }
 
     const btn = document.getElementById('btn-normalize-all');
+    const total = rawWords.length;
     btn.disabled = true;
-    btn.textContent = `⏳ Normalizing 0/${rawWords.length}…`;
+    btn.textContent = `⏳ Normalizing 0/${total}…`;
 
-    let done = 0;
-    for (const word of rawWords) {
-      try {
-        const result = await normalizer.normalize(word.word, word.pos, word.translation);
-        const updated = await storage.updateWord(word.id, {
-          canonical: result.canonical,
-          pos:       result.pos,
-          status:    'normalized',
+    let saved = 0;
+    try {
+      for (let start = 0; start < total; start += NORMALIZE_SAVE_STEP) {
+        const step = rawWords.slice(start, start + NORMALIZE_SAVE_STEP);
+        const results = await normalizer.normalizeBatch(step, done => {
+          btn.textContent = `⏳ Normalizing ${start + done}/${total}…`;
         });
-        const idx = allWords.findIndex(w => w.id === word.id);
-        if (idx !== -1) allWords[idx] = updated;
-      } catch (_) { /* skip failed words */ }
-
-      done++;
-      btn.textContent = `⏳ Normalizing ${done}/${rawWords.length}…`;
+        const updated = await storage.updateWords(
+          step.map((w, i) => ({ id: w.id, patch: normalizedPatch(w, results[i]) }))
+        );
+        applyUpdated(updated);
+        saved += updated.length;
+      }
+      vocDash.toast(`Normalized ${saved} word${saved !== 1 ? 's' : ''}.`, 'success');
+    } catch (err) {
+      vocDash.toast(`Normalization failed after ${saved}/${total} words: ${err.message}`, 'error');
     }
 
     btn.disabled = false;
     btn.textContent = '⚡ Normalize all raw';
-    vocDash.toast(`Normalized ${done} word${done !== 1 ? 's' : ''}.`, 'success');
     renderTable();
   }
 

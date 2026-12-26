@@ -75,29 +75,49 @@
   }
 
   /**
+   * POS label words Google Translate shows, in the UI languages we expect
+   * (Ukrainian, English, Russian). Keys are lower-cased.
+   */
+  const POS_LABELS = {
+    'іменник': 'noun',      'noun': 'noun',      'существительное': 'noun',
+    'дієслово': 'verb',     'verb': 'verb',      'глагол': 'verb',
+    'прикметник': 'adj',    'adjective': 'adj',  'прилагательное': 'adj',
+    'прислівник': 'adv',    'adverb': 'adv',     'наречие': 'adv',
+  };
+
+  /**
+   * Maps a POS label's text to an internal POS code. Only the first word is
+   * used, because the source-side label can carry a suffix ("Verb +2 more").
+   * @param {Element|null} label
+   * @returns {string} POS code or ''
+   */
+  function parsePosLabel(label) {
+    if (!label) return '';
+    const first = label.textContent.trim().split(/\s+/)[0].toLowerCase();
+    return POS_LABELS[first] || '';
+  }
+
+  /**
    * Reads the POS label from a container element (e.g. a result block or alt row)
    * and maps it to an internal POS code.
-   *
-   * Google Translate displays Ukrainian grammatical labels:
-   *   Іменник     → noun
-   *   Дієслово    → verb
-   *   Прикметник  → adj
-   *   Прислівник  → adv
-   *
    * @param {Element} container — the DOM element to search within
    * @returns {string} POS code or '' if not found
    */
   function readPosFromContainer(container) {
     if (!container) return '';
-    const label = container.querySelector(SEL.posLabel);
-    if (!label) return '';
-    switch (label.textContent.trim()) {
-      case 'Іменник':    return 'noun';
-      case 'Дієслово':   return 'verb';
-      case 'Прикметник': return 'adj';
-      case 'Прислівник': return 'adv';
-      default:           return '';
-    }
+    return parsePosLabel(container.querySelector(SEL.posLabel));
+  }
+
+  /**
+   * Fallback: reads the POS shown for the original word in the source (left)
+   * panel, e.g. "Verb +2 more" under the pronunciation. That label lives in the
+   * same <c-wiz> as the source textarea, so we scope the lookup to it.
+   * @returns {string} POS code or '' if not found
+   */
+  function readSourcePos() {
+    const input = document.querySelector(SEL.sourceInput);
+    const panel = input && input.closest('c-wiz');
+    return panel ? readPosFromContainer(panel) : '';
   }
 
   /**
@@ -146,6 +166,11 @@
       word = getSourceWord();
     }
     if (!word || !translation) return;
+
+    // The translation had no POS label — fall back to the POS shown for the
+    // original word. Read at click time: the dictionary panels load after the
+    // main result, so they may not have existed when the button was injected.
+    if (!pos) pos = readSourcePos();
 
     const { langFrom, langTo } = getLanguages();
 

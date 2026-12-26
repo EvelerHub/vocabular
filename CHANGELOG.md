@@ -8,6 +8,21 @@ whose heading matches the released version, e.g. `## [0.0.2]`, as the release
 notes. Keep every version heading in the form `## [x.y.z]` (optionally followed
 by ` - date`). Add the next version's section at the top before tagging.
 
+## [0.0.3]
+
+### Added
+- AI normalization. Select **AI** as the normalizer engine and pick a provider from the dropdown: OpenAI, Gemini, Anthropic or Local (Ollama, default URL `http://localhost:11434`). Each provider keeps its own API key and model.
+- Editable **AI normalization prompt** in Settings, prefilled from `lib/prompts/normalization-prompt.md`, with "Reset to default".
+- Words tab: floating button at the bottom right. In the upper half of the page it shows ↓ and scrolls to the bottom; past the middle it shows ↑ and scrolls to the top. Hidden when the page doesn't scroll or another tab is open.
+- Words are sent to the AI in batches of 25 per request, not one request per word.
+- Words the AI leaves empty or skips are normalized offline instead of failing the batch.
+- Ollama: a CORS block is reported as such, with how to set `OLLAMA_ORIGINS` (default model `gpt-oss:20b`).
+- AI API hosts (OpenAI, Gemini, Anthropic, `localhost` / `127.0.0.1`) added to `host_permissions`.
+
+### Changed
+- Google Translate: when the translation has no part-of-speech label, the label of the original word (left panel, e.g. "Verb +2 more") is used. Labels are recognised in Ukrainian, English and Russian.
+- "Normalize all raw" saves results in bulk (one storage write per 100 words).
+
 ## [0.0.2]
 
 ### Added

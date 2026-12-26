@@ -291,9 +291,12 @@ Single HTML page, tab-based, vanilla JS (no framework needed for this scope).
 - Group size: number input
 - Term separator: radio (Tab / Comma / Dash)
 - Row separator: radio (Newline / Semicolon)
-- Normalizer engine: radio (Local / OpenAI — OpenAI greyed out, shows "coming soon")
+- Normalizer engine: radio (Local / AI)
+- AI provider: dropdown (OpenAI / Gemini / Anthropic / Local (Ollama)); below it the selected
+  provider's API key (hidden by default, show/hide), model, and for Ollama the server URL
+- AI normalization prompt: textarea, prefilled with the default prompt; "Reset to default"
+  button. Text equal to the default is stored as `''`
 - Dedupe engine: radio (same)
-- OpenAI API key: password input (hidden by default)
 - Export backup / Import backup buttons
 
 ---
@@ -340,7 +343,6 @@ Single HTML page, tab-based, vanilla JS (no framework needed for this scope).
 | Feature | What to add |
 |---|---|
 | Reverso Context | `content/reverso.js` implementing the save message contract |
-| OpenAI normalizer | `OpenAINormalizer extends INormalizer`, registered in `getNormalizer()` |
 | OpenAI deduplicator | `OpenAIDeduplicator extends IDuplicateDetector` |
 | Backend sync | Storage service gets an optional sync layer behind a feature flag |
 | Anki export | `lib/exporter.js` gets an `exportAnki()` function alongside `exportQuizlet()` |

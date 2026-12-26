@@ -179,7 +179,7 @@
   - Group size: number input (min 1, max 500)
   - Term separator: radio buttons (Tab / Comma / Dash)
   - Row separator: radio buttons (Newline / Semicolon)
-  - Normalizer engine: radio (Local selected; OpenAI shows "(coming soon)" disabled)
+  - Normalizer engine: radio (Local / OpenAI)
   - Dedupe engine: radio (same)
   - OpenAI API key: password input, hidden by default, toggle show/hide
   - Auto-save settings on every change (debounced 500ms)
@@ -187,6 +187,18 @@
   - "Import backup" button → file picker, reads JSON, calls `storage.importAll`, reloads page
 
 **Acceptance:** Change group size to 10, reload dashboard, verify Groups tab now shows groups of 10.
+
+---
+
+## Task 14 — AI Normalization
+
+- [x] Default prompt in `lib/prompts/normalization-prompt.md`, loaded by `loadDefaultNormalizationPrompt()`
+- [x] Settings: `openaiModel`, `normalizationPrompt` (`''` = default); prompt textarea + "Reset to default"; OpenAI engine enabled
+- [x] `INormalizer.normalizeBatch()`; `AINormalizer` sends up to 25 words per request with a JSON-schema reply
+- [x] Providers: OpenAI, Gemini, Anthropic, Local (Ollama, default `http://localhost:11434`); Settings dropdown with per-provider key / model / URL
+- [x] Words tab: "Normalize all raw" uses `normalizeBatch()` and `storage.updateWords()` (one write per 100 words)
+- [x] AI API hosts added to `host_permissions`: OpenAI (`api.openai.com`), Gemini (`generativelanguage.googleapis.com`), Claude (`api.anthropic.com`), local models (`http://localhost/*`, `http://127.0.0.1/*`, any port)
+- [ ] Manual check with each provider (real keys, local Ollama) in Chrome and Firefox
 
 ---
 

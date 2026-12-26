@@ -171,9 +171,11 @@ After export, words are marked `exported` and groups show their export date.
 | Words per set | 50 | How many words per Quizlet set |
 | Term separator | Tab | Must match Quizlet's import dialog |
 | Row separator | New line | Must match Quizlet's import dialog |
-| Normalizer engine | Local | Offline, uses compromise.js |
+| Normalizer engine | Local | Local (offline, compromise.js) or AI |
+| AI provider | OpenAI | OpenAI, Gemini, Anthropic or Local (Ollama); each has its own key and model |
+| AI normalization prompt | bundled default | Rules for the OpenAI engine; "Reset to default" restores `lib/prompts/normalization-prompt.md` |
 | Dedupe engine | Local | Levenshtein distance ≤ 2 |
-| OpenAI API key | — | For future AI normalization/dedup |
+| API key / Model / Server URL | per provider | Ollama needs no key; its URL defaults to `http://localhost:11434` |
 
 **Backup / Restore** — Export all data as JSON for safekeeping or cross-browser transfer. Import restores everything.
 
@@ -234,11 +236,35 @@ In Quizlet's import dialog:
 
 ---
 
-## Adding an AI normalizer (future)
+## AI normalization
 
-1. Set your OpenAI API key in Settings
-2. In `lib/normalizer.js`, implement the `OpenAINormalizer` class (stub is already there with instructions)
-3. Change `normalizerEngine` to `'openai'` in Settings
+1. In Settings, select **AI** as the normalizer engine.
+2. Pick a provider: **OpenAI**, **Gemini**, **Anthropic** or **Local (Ollama)**, and enter its API
+   key (not needed for Ollama) and, optionally, a model. Defaults: `gpt-4.1-mini`,
+   `gemini-2.5-flash`, `claude-opus-5-5`, `gpt-oss:20b`.
+   For Ollama, run `ollama pull <model>` first and enter the name exactly as `ollama list` shows it
+   (`llama3.2` means `llama3.2:latest`). The default `gpt-oss:20b` (~13 GB) follows the rules well
+   but is slow (tens of seconds per batch). Small models such as `llama3.2:3b` are fast but follow
+   the rules poorly; words they leave empty are normalized offline instead.
+
+### Ollama: allow the extension (CORS)
+
+Ollama rejects requests from browser extensions unless their origin is allowed, and the browser
+then reports a CORS error. Allow extension origins with `OLLAMA_ORIGINS`:
+
+- Linux (systemd): `sudo systemctl edit ollama.service`, add
+  ```
+  [Service]
+  Environment="OLLAMA_ORIGINS=chrome-extension://*,moz-extension://*"
+  ```
+  then `sudo systemctl restart ollama`.
+- macOS app: `launchctl setenv OLLAMA_ORIGINS "chrome-extension://*,moz-extension://*"`, then restart Ollama.
+- Manual: `OLLAMA_ORIGINS="chrome-extension://*,moz-extension://*" ollama serve`.
+3. Optionally edit the **AI normalization prompt**. It holds only the rules; the reply format is
+   added by the code. The default is `lib/prompts/normalization-prompt.md`.
+
+"Normalize all raw" sends words in batches of 25 per request (the prompt is sent once per batch),
+not one request per word. The AI may also rewrite the translation when the prompt says so.
 
 ---
 

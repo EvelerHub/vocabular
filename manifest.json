@@ -11,7 +11,12 @@
   ],
 
   "host_permissions": [
-    "https://translate.google.*/*"
+    "https://translate.google.*/*",
+    "https://api.openai.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.anthropic.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
   ],
 
   "background": {

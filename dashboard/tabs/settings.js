@@ -4,20 +4,38 @@
 //   - Group size input
 //   - Term separator (Tab / Comma / Dash)
 //   - Row separator (New line / Semicolon)
-//   - Normalizer engine selector (Local / OpenAI — OpenAI disabled with "coming soon")
-//   - Dedupe engine selector (same)
-//   - OpenAI API key (password field, show/hide toggle)
+//   - Normalizer engine selector (Local / OpenAI)
+//   - Dedupe engine selector (OpenAI disabled with "coming soon")
+//   - AI provider dropdown (OpenAI / Gemini / Anthropic / Local Ollama) with the
+//     selected provider's API key (show/hide toggle), model and, for Ollama, server URL
+//   - AI normalization system prompt (textarea; empty = bundled default)
 //   - Auto-save on every change (debounced 500ms)
 //   - Export full JSON backup
 //   - Import JSON backup
 
-/* global storage, vocDash */
+/* global storage, vocDash, loadDefaultNormalizationPrompt */
 
 const settingsTab = (function () {
   'use strict';
 
   let settings  = {};
   let saveTimer = null;
+  let defaultPrompt = '';  // bundled lib/prompts/normalization-prompt.md
+
+  /**
+   * AI providers shown in the dropdown. `key` is the settings prefix:
+   * `<key>ApiKey`, `<key>Model` (and `ollamaUrl`). Defaults live in storage.js.
+   */
+  const AI_PROVIDER_UI = [
+    { key: 'openai',    label: 'OpenAI',         keyHint: 'platform.openai.com → API keys', keyPlaceholder: 'sk-…',
+      modelHint: 'Must support Structured Outputs, e.g. gpt-4.1-mini.' },
+    { key: 'gemini',    label: 'Gemini',         keyHint: 'aistudio.google.com → Get API key', keyPlaceholder: 'AIza…',
+      modelHint: 'e.g. gemini-2.5-flash.' },
+    { key: 'anthropic', label: 'Anthropic',      keyHint: 'platform.claude.com → API keys', keyPlaceholder: 'sk-ant-…',
+      modelHint: 'e.g. claude-opus-5-5, or claude-haiku-5-5 for lower cost.' },
+    { key: 'ollama',    label: 'Local (Ollama)', noKey: true,
+      modelHint: 'A model you have pulled, e.g. gpt-oss:20b (accurate, slower), mistral or llama3.2:3b (fast, weak) (see ollama list). Use the full name with tag.' },
+  ];
 
   // ── Init ───────────────────────────────────────────────────────────────────
 
@@ -29,6 +47,12 @@ const settingsTab = (function () {
 
   async function reload() {
     settings = await storage.getSettings();
+    try {
+      defaultPrompt = await loadDefaultNormalizationPrompt();
+    } catch (err) {
+      defaultPrompt = '';
+      vocDash.toast('Could not load the default prompt: ' + err.message, 'error');
+    }
     render();
   }
 
@@ -112,12 +136,29 @@ const settingsTab = (function () {
             <div class="settings-radio-group">
               <label class="settings-radio">
                 <input type="radio" name="norm-engine" value="local"
-                       ${s.normalizerEngine !== 'openai' ? 'checked' : ''}> Local (offline, compromise.js)
+                       ${s.normalizerEngine !== 'ai' ? 'checked' : ''}> Local (offline, compromise.js)
               </label>
-              <label class="settings-radio settings-radio-disabled">
-                <input type="radio" name="norm-engine" value="openai" disabled> OpenAI
-                <span class="settings-coming-soon">coming soon</span>
+              <label class="settings-radio">
+                <input type="radio" name="norm-engine" value="ai"
+                       ${s.normalizerEngine === 'ai' ? 'checked' : ''}> AI (provider below)
               </label>
+            </div>
+          </div>
+
+          <div class="settings-row settings-row-block">
+            <label class="settings-label" for="set-norm-prompt">
+              AI normalization prompt
+              <span class="settings-hint">
+                System prompt with the normalization rules, used by the AI engine.
+                Words are sent in batches; the reply format is added automatically,
+                so describe only the rules here.
+              </span>
+            </label>
+            <textarea id="set-norm-prompt" class="input settings-textarea"
+                      rows="14" spellcheck="false">${esc(s.normalizationPrompt || defaultPrompt)}</textarea>
+            <div class="settings-textarea-actions">
+              <span id="norm-prompt-state" class="settings-hint"></span>
+              <button id="btn-reset-prompt" class="btn btn-sm">↺ Reset to default</button>
             </div>
           </div>
         </section>
@@ -144,23 +185,23 @@ const settingsTab = (function () {
           </div>
         </section>
 
-        <!-- OpenAI API Key -->
-        <section class="settings-section" id="section-openai">
-          <div class="settings-section-title">OpenAI API Key</div>
+        <!-- AI provider -->
+        <section class="settings-section" id="section-ai">
+          <div class="settings-section-title">AI Provider</div>
           <div class="settings-row">
-            <label class="settings-label" for="set-openai-key">
-              API Key
+            <label class="settings-label" for="set-ai-provider">
+              Provider
               <span class="settings-hint">
-                Stored locally, never sent anywhere except OpenAI.
-                Only used when an OpenAI engine is selected above.
+                Used when the AI normalization engine is selected above.
+                Keys are stored locally and sent only to the selected provider.
               </span>
             </label>
-            <div style="display:flex;gap:6px;align-items:center">
-              <input type="password" id="set-openai-key" class="input settings-input-lg"
-                     placeholder="sk-…" value="${esc(s.openaiApiKey || '')}">
-              <button id="btn-toggle-key" class="btn btn-sm" title="Show/hide key">👁</button>
-            </div>
+            <select id="set-ai-provider" class="select settings-input-lg">
+              ${AI_PROVIDER_UI.map(p => `
+                <option value="${p.key}" ${p.key === currentProvider() ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}
+            </select>
           </div>
+          <div id="ai-provider-fields"></div>
         </section>
 
         <!-- Data -->
@@ -197,6 +238,64 @@ const settingsTab = (function () {
       </div>`;
 
     bindSettingsEvents(root);
+    renderProviderFields();
+  }
+
+  function currentProvider() {
+    return AI_PROVIDER_UI.some(p => p.key === settings.aiProvider) ? settings.aiProvider : 'openai';
+  }
+
+  /** Renders the key / model / URL fields of the selected AI provider. */
+  function renderProviderFields() {
+    const box = document.getElementById('ai-provider-fields');
+    if (!box) return;
+    const esc = vocDash.esc;
+    const p   = AI_PROVIDER_UI.find(x => x.key === currentProvider());
+    const s   = settings;
+
+    box.innerHTML = `
+      ${p.noKey ? `
+      <div class="settings-row">
+        <label class="settings-label" for="set-ai-url">
+          Server URL
+          <span class="settings-hint">Ollama API address. Default: http://localhost:11434</span>
+        </label>
+        <input type="text" id="set-ai-url" class="input settings-input-lg"
+               placeholder="http://localhost:11434" value="${esc(s.ollamaUrl || '')}">
+      </div>` : `
+      <div class="settings-row">
+        <label class="settings-label" for="set-ai-key">
+          ${esc(p.label)} API key
+          <span class="settings-hint">${esc(p.keyHint)}</span>
+        </label>
+        <div style="display:flex;gap:6px;align-items:center">
+          <input type="password" id="set-ai-key" class="input settings-input-lg"
+                 placeholder="${esc(p.keyPlaceholder)}" value="${esc(s[p.key + 'ApiKey'] || '')}">
+          <button id="btn-toggle-key" class="btn btn-sm" title="Show/hide key">👁</button>
+        </div>
+      </div>`}
+      <div class="settings-row">
+        <label class="settings-label" for="set-ai-model">
+          Model
+          <span class="settings-hint">${esc(p.modelHint)}</span>
+        </label>
+        <input type="text" id="set-ai-model" class="input settings-input-lg"
+               value="${esc(s[p.key + 'Model'] || '')}">
+      </div>`;
+
+    box.querySelector('#set-ai-key')?.addEventListener('input', e => {
+      scheduleSave({ [p.key + 'ApiKey']: e.target.value.trim() });
+    });
+    box.querySelector('#set-ai-model')?.addEventListener('input', e => {
+      scheduleSave({ [p.key + 'Model']: e.target.value.trim() });
+    });
+    box.querySelector('#set-ai-url')?.addEventListener('input', e => {
+      scheduleSave({ ollamaUrl: e.target.value.trim() });
+    });
+    box.querySelector('#btn-toggle-key')?.addEventListener('click', () => {
+      const input = box.querySelector('#set-ai-key');
+      if (input) input.type = input.type === 'password' ? 'text' : 'password';
+    });
   }
 
   // ── Event binding ──────────────────────────────────────────────────────────
@@ -233,15 +332,30 @@ const settingsTab = (function () {
       r.addEventListener('change', () => scheduleSave({ dedupeEngine: r.value }));
     });
 
-    // OpenAI key
-    root.querySelector('#set-openai-key')?.addEventListener('input', e => {
-      scheduleSave({ openaiApiKey: e.target.value });
+    // AI provider — switching re-renders that provider's own key/model/URL
+    root.querySelector('#set-ai-provider')?.addEventListener('change', e => {
+      scheduleSave({ aiProvider: e.target.value });
+      renderProviderFields();
     });
 
-    // Toggle key visibility
-    root.querySelector('#btn-toggle-key')?.addEventListener('click', () => {
-      const input = root.querySelector('#set-openai-key');
-      if (input) input.type = input.type === 'password' ? 'text' : 'password';
+    // AI normalization prompt — text equal to the default is stored as ''
+    // so future updates of the bundled default reach the user.
+    const promptInput = root.querySelector('#set-norm-prompt');
+    const promptState = root.querySelector('#norm-prompt-state');
+    const promptValue = text => (text.trim() === defaultPrompt.trim() ? '' : text);
+    const showPromptState = () => {
+      if (promptState) promptState.textContent = settings.normalizationPrompt ? 'Custom prompt' : 'Default prompt';
+    };
+    showPromptState();
+    promptInput?.addEventListener('input', () => {
+      scheduleSave({ normalizationPrompt: promptValue(promptInput.value) });
+      showPromptState();
+    });
+    root.querySelector('#btn-reset-prompt')?.addEventListener('click', () => {
+      if (settings.normalizationPrompt && !confirm('Replace your prompt with the default one?')) return;
+      if (promptInput) promptInput.value = defaultPrompt;
+      scheduleSave({ normalizationPrompt: '' });
+      showPromptState();
     });
 
     // Export backup

@@ -370,6 +370,46 @@ tr.dup-highlight td { background: #fff8e1; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ── Floating scroll button (Words tab) ────────────────────────────────────── */
+
+.scroll-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  width: 48px;
+  height: 48px;
+  border: none;
+  border-radius: 50%;
+  background: var(--blue);
+  color: var(--white);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0,0,0,.25);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(16px) scale(.8);
+  pointer-events: none;
+  transition: opacity .2s, transform .25s, background .15s;
+}
+
+.scroll-fab.visible { opacity: 1; transform: none; pointer-events: auto; }
+.scroll-fab:hover { background: var(--blue-dark); }
+.scroll-fab:focus-visible { outline: 3px solid rgba(26,115,232,.4); outline-offset: 2px; }
+
+.scroll-fab-icon { display: inline-block; transition: transform .25s; }
+.scroll-fab.up .scroll-fab-icon { transform: rotate(180deg); }
+
+/* Lift the button above a toast, which shares the bottom-right corner */
+body:has(.toast.show) .scroll-fab.visible { transform: translateY(-52px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-fab, .scroll-fab-icon { transition: none; }
+}
+
 /* ── Toast notification ───────────────────────────────────────────────────── */
 
 .toast {
@@ -667,6 +707,25 @@ tr.dup-highlight td { background: #fff8e1; }
   font-weight: 400;
   color: var(--gray-4);
   line-height: 1.4;
+}
+
+.settings-row-block { flex-direction: column; align-items: stretch; gap: 8px; }
+
+.settings-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 200px;
+  resize: vertical;
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-textarea-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .settings-input-sm { width: 80px; text-align: center; }

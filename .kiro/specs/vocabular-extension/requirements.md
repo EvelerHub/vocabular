@@ -83,9 +83,18 @@ with no backend, no install step beyond loading the extension.
    groupSize           number   default 50
    exportTermSep       string   default '\t'
    exportRowSep        string   default '\n'
-   normalizerEngine    string   'local' (future: 'openai')
+   normalizerEngine    string   'local' | 'ai' (legacy 'openai' is read as 'ai')
    dedupeEngine        string   'local' (future: 'openai')
+   aiProvider          string   'openai' | 'gemini' | 'anthropic' | 'ollama', default 'openai'
    openaiApiKey        string   default ''
+   openaiModel         string   default 'gpt-4.1-mini'
+   geminiApiKey        string   default ''
+   geminiModel         string   default 'gemini-2.5-flash'
+   anthropicApiKey     string   default ''
+   anthropicModel      string   default 'claude-opus-5-5'
+   ollamaUrl           string   default 'http://localhost:11434'
+   ollamaModel         string   default 'gpt-oss:20b'
+   normalizationPrompt string   default '' (= bundled lib/prompts/normalization-prompt.md)
    ```
 6. A storage service module SHALL wrap all reads and writes so no other module calls
    `chrome.storage` directly.
@@ -130,10 +139,29 @@ with no backend, no install step beyond loading the extension.
    SHALL fall back to compromise.js NLP on the English word. When the word is ambiguous (tagged
    as both verb and noun), morphological heuristics on the translation string MAY be used as a
    secondary tiebreaker.
-6. The Ukrainian/Russian translation side SHALL NOT be normalized into canonical form.
+6. The `LocalNormalizer` SHALL NOT change the Ukrainian/Russian translation. The
+   `AINormalizer` MAY suggest a rewritten translation when its prompt says so (e.g. past →
+   present, irregular verb forms `take, took, taken - брати, брав, узятий`); it is saved to
+   `translation` like any other suggestion.
 7. Normalization SHALL always produce a **suggestion**. The user confirms or overrides in the dashboard.
 8. The normalizer engine SHALL be swappable via the `normalizerEngine` setting without changing
    any calling code (open/closed principle).
+9. `INormalizer` SHALL also provide `normalizeBatch(items, onProgress?)` returning results in
+   input order. The default implementation calls `normalize()` per item.
+10. **AI normalization (`AINormalizer`):**
+    - Provider chosen by `aiProvider`: OpenAI (Chat Completions, Structured Outputs), Gemini
+      (`generateContent` with `responseSchema`), Anthropic (Messages API with
+      `output_config.format`; refusal fallbacks on models that support them) or a local Ollama
+      server (`/api/chat` with a JSON-schema `format`, no key). Each provider keeps its own key and
+      model; Ollama also has a server URL.
+    - The system prompt is `normalizationPrompt`, or the bundled default when it is empty. It is
+      editable in Settings. A fixed input/output format block is appended to it, and the reply is
+      constrained with a JSON schema (Structured Outputs).
+    - Words SHALL be sent in batches (up to 25 per request), the system prompt once per request,
+      never one request per word. Each item carries an `id` used to map results back.
+    - Errors (no key, HTTP error, missing result) SHALL be reported to the user, not silently
+      replaced by the local engine. "Normalize all raw" saves after every 100 words, so earlier
+      progress survives a failure.
 
 ### REQ-05 — Duplicate Detection
 
@@ -181,6 +209,10 @@ with no backend, no install step beyond loading the extension.
      message warning that this cannot be undone.
    - Both "Delete selected" and "Delete all" SHALL use a single `storage.deleteWords(ids)`
      call rather than looping over `storage.deleteWord(id)` to avoid unnecessary storage writes.
+7. **Scroll button:** a floating action button SHALL sit at the bottom right of the Words tab
+   while the page can scroll. When the view is in the upper half of the page (scroll < 50%) it
+   SHALL show ↓ and scroll smoothly to the bottom; at 50% or below it SHALL show ↑ and scroll to
+   the top. It is hidden on other tabs and lifts above a visible toast.
 
 ### REQ-07 — Dashboard: Groups Tab
 
